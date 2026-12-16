@@ -10,8 +10,10 @@ A Unity package by **[Doneref Studios](https://github.com/Doneref-Studios)** tha
 
 - **Auto-discovery** - Automatically detects Zed installations on all supported platforms
 - **C# project generation** - Generates `.sln` and `.csproj` files via the Visual Studio package backend
-- **File navigation** - Opens files at the correct line and column directly from Unity's console or by double-clicking assets
-- **Preferences UI** - Configure project generation options from Unity's Preferences window
+- **Unity analyzer injection** - Optionally adds Unity-specific Roslyn analyzers and source generators to generated `.csproj` files
+- **File navigation** - Opens files at the correct line and column directly from Unity's console or by double-clicking assets, including shaders, HLSL, UXML/USS, asmdef, JSON, and other text assets
+- **Preferences UI** - Configure project generation, Roslyn, MCP, debugging, logging, and environment diagnostics from Unity's Preferences window
+- **Unity debugger config** - Optionally generates `.zed/debug.json` with an **Attach to Unity Editor** configuration
 
 ## Platform Support
 
@@ -71,7 +73,32 @@ The **Inject solution path (recommended)** toggle controls whether the package a
 
 The **Inject Unity MCP** toggle (disabled by default) writes the Unity MCP relay (`unity-mcp` context server) into Zed's **global** settings file. This is an alternative to installing the [Zed-Unity-MCP](https://github.com/Doneref-Studios/Zed-Unity-MCP) extension.
 
+The **Verbose logging** toggle under **Diagnostics** writes integration diagnostics to the Unity Console, which is useful when troubleshooting discovery, project generation, or settings sync issues.
+
 > ⚠️ **Do not enable both.** If you have the **Zed-Unity-MCP** extension installed, leave **Inject Unity MCP** disabled. Enabling both causes `unity-mcp` to be registered twice, which crashes Zed on Windows.
+
+### 4. Configure Unity debugging (optional)
+
+Enable **Inject Unity debugger config** under **Debugging** in **Edit > Preferences > External Tools** (toggling it syncs `.zed/debug.json` immediately; `Regenerate project files` also syncs it). This adds an **Attach to Unity Editor** configuration:
+
+```json
+[
+  {
+    "label": "Attach to Unity Editor",
+    "adapter": "unity",
+    "request": "attach",
+    "projectPath": "${ZED_WORKTREE_ROOT}"
+  }
+]
+```
+
+This configuration requires the [Unity Debugger (`unity-debug`) extension](https://github.com/821869798/zed-unity) for Zed, which connects to Unity's Mono debugger through Visual Studio Tools for Unity. Install the extension in Zed, keep the Unity Editor open with your project, then select **Attach to Unity Editor** from Zed's debug panel and set breakpoints. The package warns in Preferences if the extension is not detected, and removes only its own generated entry when you disable the toggle.
+
+### 5. Optional: Unity analyzers and diagnostics
+
+Enable **Inject Unity analyzers into .csproj** under **Roslyn Language Server** to add marked `<Analyzer>` entries to generated `.csproj` files. The package discovers analyzers from Unity's compilation pipeline (including project-configured analyzers), Unity's bundled `Unity.SourceGenerators.dll`, and VSTU analyzers found in VS Code, Cursor, or Windsurf extension folders. Click **Regenerate project files** after enabling if your `.csproj` files do not exist yet. The injected block is marked with `<!-- UnityZed analyzers -->` and is removed when you disable the toggle.
+
+The **Diagnostics** section shows the detected external editor, whether the Zed C# extension is installed, and whether a .NET 10+ runtime is available. Use **Refresh diagnostics** to re-run the checks.
 
 ## Troubleshooting
 
@@ -107,6 +134,8 @@ This creates the `.sln` and updates `.zed/settings.json` with:
 ```
 
 Restart Zed after regenerating. The first load takes ~30s while Roslyn indexes the solution.
+
+If the issue persists, enable **Verbose logging** in **Edit > Preferences > External Tools > Diagnostics** and check the Unity Console for errors.
 
 ## Contributing
 

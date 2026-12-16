@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Added
+- Optional `.zed/debug.json` generation with an **Attach to Unity Editor** configuration for the `unity-debug` Zed extension.
+- Optional injection of Unity analyzers and source generators into generated `.csproj` files (marked and removable).
+- Broader file-open support for Unity text assets such as shaders, HLSL, UXML/USS, asmdef, JSON, YAML, and Markdown.
+- Preferences diagnostics showing detected editor, Zed C# extension, and .NET 10+ runtime status.
+- Preferences warning when the debugger config is enabled but the `unity-debug` extension is not detected.
+- Runtime **Verbose logging** toggle in External Tools preferences.
+- Discovery of additional Zed installations (macOS user/Homebrew paths, Windows WinGet/Scoop shims).
+- All detected Zed installations are now listed instead of only the first match.
+- Support for `.slnx` solutions and deterministic solution selection.
+
+### Fixed
+- **Regenerate project files** now also syncs `.zed/settings.json`.
+- Disabling **Inject solution path** removes the stale `solutionPath` entry.
+- Existing `context_servers.unity-mcp` entries are only removed when owned by this package.
+- Settings edits preserve JSONC comments and formatting and tolerate comments/trailing commas.
+- Hardcoded NixOS username in HomeManager discovery paths.
+- Safer process launching and Windows argument escaping with logged failure details.
+- Guarded project generator creation against reflection/type changes.
+
+### Changed
+- Toggling Roslyn, MCP, or debugger settings now syncs `.zed` configuration immediately.
+- Improved default `.zed/settings.json` exclusions (deduplicated metadata entries, added nested `bin/`/`obj/`/IDE folders and `.slnx`/`.slnf`).
+- New default `.zed/settings.json` files are written in readable format.
+- Assembly definition name now matches the package id.
+
 ## [1.1.0] - 2026-08-06
 
 ### Added

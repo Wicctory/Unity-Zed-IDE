@@ -13,11 +13,25 @@ namespace UnityZed
         public CodeEditor.Installation[] GetInstallations()
         {
             var results = new List<CodeEditor.Installation>();
+            var seen = new HashSet<string>(
+#if UNITY_EDITOR_WIN
+                StringComparer.OrdinalIgnoreCase
+#else
+                StringComparer.Ordinal
+#endif
+            );
+
+            var currentUser = Environment.UserName;
+            if (string.IsNullOrWhiteSpace(currentUser))
+                currentUser = NPath.HomeDirectory.FileName;
+            var homeManagerProfile = new NPath("/etc/profiles/per-user").Combine(currentUser);
 
             var candidates = new (NPath path, TryGetVersion tryGetVersion)[] {
 
                 // [MacOS]
                 ("/Applications/Zed.app/Contents/MacOS/cli", TryGetVersionFromPlist),
+                (NPath.HomeDirectory.Combine("Applications/Zed.app/Contents/MacOS/cli"), TryGetVersionFromPlist),
+                ("/opt/homebrew/bin/zed", null),
                 ("/usr/local/bin/zed", null),
                 ("/usr/local/bin/zeditor", null),
                 ("/usr/local/bin/zed-editor", null),
@@ -37,9 +51,9 @@ namespace UnityZed
                 ("/run/current-system/sw/bin/zeditor", null),
                 ("/run/current-system/sw/bin/zed", null),
                 // [Linux] (NixOS HomeManager from Zed Flake)
-                ("/etc/profiles/per-user/linx/bin/zed", null),
+                (homeManagerProfile.Combine("bin/zed"), null),
                 // [Linux] (NixOS HomeManager from NixPkgs)
-                ("/etc/profiles/per-user/linx/bin/zeditor", null),
+                (homeManagerProfile.Combine("bin/zeditor"), null),
 
                 // [Linux] (Official Website / user install)
                 (NPath.HomeDirectory.Combine(".local/bin/zed"), null),
@@ -53,7 +67,11 @@ namespace UnityZed
                 // [Windows] (Official Website - GUI Local Install)
                 (NPath.HomeDirectory.Combine("AppData/Local/Programs/Zed/Zed.exe"), null),
                 // [Windows] (Official Website - GUI Global Install)
-                (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Zed/Zed.exe"), null)
+                (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Zed/Zed.exe"), null),
+                // [Windows] (WinGet shim)
+                (NPath.HomeDirectory.Combine("AppData/Local/Microsoft/WinGet/Links/zed.exe"), null),
+                // [Windows] (Scoop shim)
+                (NPath.HomeDirectory.Combine("scoop/shims/zed.exe"), null)
             };
 
             foreach (var candidate in candidates)
@@ -63,6 +81,10 @@ namespace UnityZed
 
                 if (candidatePath.FileExists())
                 {
+                    var resolvedPath = candidatePath.MakeAbsolute().ToString(SlashMode.Native);
+                    if (!seen.Add(resolvedPath))
+                        continue;
+
                     var name = new StringBuilder("Zed");
 
                     if (candidateTryGetVersion(candidatePath, out var version))
@@ -71,10 +93,8 @@ namespace UnityZed
                     results.Add(new()
                     {
                         Name = name.ToString(),
-                        Path = candidatePath.MakeAbsolute().ToString(SlashMode.Native),
+                        Path = resolvedPath,
                     });
-
-                    break;
                 }
             }
 
@@ -103,21 +123,13 @@ namespace UnityZed
             try
             {
                 var customPath = new NPath(editorPath);
-                var fileName = customPath.FileName;
-                var fileNameWithoutExtension = customPath.FileNameWithoutExtension;
-                var looksLikeZed =
-                    fileNameWithoutExtension.StartsWith("zed", StringComparison.OrdinalIgnoreCase) ||
-                    fileNameWithoutExtension.StartsWith("zeditor", StringComparison.OrdinalIgnoreCase) ||
-                    fileNameWithoutExtension.StartsWith("zed-editor", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(fileName, "dev.zed.Zed", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.IndexOf("zed", StringComparison.OrdinalIgnoreCase) >= 0;
 
-                if (customPath.FileExists() && looksLikeZed)
+                if (customPath.FileExists() && LooksLikeZedExecutable(customPath))
                 {
                     installation = new()
                     {
                         Name = "Zed [Custom]",
-                        Path = customPath.MakeAbsolute().ToString(),
+                        Path = customPath.MakeAbsolute().ToString(SlashMode.Native),
                     };
                     return true;
                 }
@@ -129,6 +141,32 @@ namespace UnityZed
             }
 
             installation = default;
+            return false;
+        }
+
+        private static bool LooksLikeZedExecutable(NPath path)
+        {
+            var fileName = path.FileName;
+            if (string.IsNullOrEmpty(fileName))
+                return false;
+
+            if (string.Equals(fileName, "zed", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fileName, "zed.exe", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fileName, "zeditor", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fileName, "zeditor.exe", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fileName, "zed-editor", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fileName, "zed-editor.exe", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fileName, "dev.zed.Zed", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // macOS app bundle inner executables (e.g. Zed.app/Contents/MacOS/cli).
+            if (string.Equals(fileName, "cli", StringComparison.OrdinalIgnoreCase))
+            {
+                var fullPath = path.MakeAbsolute().ToString(SlashMode.Native);
+                return fullPath.IndexOf("Zed.app/Contents/MacOS/", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                       fullPath.IndexOf("Zed.app\\Contents\\MacOS\\", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+
             return false;
         }
 

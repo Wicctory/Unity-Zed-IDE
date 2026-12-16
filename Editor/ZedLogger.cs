@@ -7,36 +7,53 @@ namespace UnityZed
 {
     public class ZedLogger
     {
+        private const string kVerboseLoggingKey = "UnityZed.VerboseLogging";
+
+        public static bool VerboseLogging
+        {
+            get => UnityEditor.EditorPrefs.GetBool(kVerboseLoggingKey, false);
+            set => UnityEditor.EditorPrefs.SetBool(kVerboseLoggingKey, value);
+        }
+
         public static ILogger Create([CallerFilePath] string filePath = null)
         {
             var path = new NPath(filePath);
             var tag = path.FileNameWithoutExtension;
+            return new Logger(new LogHandler(tag));
+        }
 
+        private static bool IsEnabled
+        {
+            get
+            {
 #if UNITY_ZED_DEBUG
-            var handler = new LogHandler(tag, Debug.unityLogger.logHandler);
+                return true;
 #else
-            var handler = new LogHandler(tag, null);
+                return VerboseLogging;
 #endif
-
-            return new Logger(handler);
+            }
         }
 
         private class LogHandler : ILogHandler
         {
-            private readonly ILogHandler m_LogHandler;
             private readonly string m_Tag;
 
-            public LogHandler(string tag, ILogHandler logHandler = null)
+            public LogHandler(string tag)
             {
                 m_Tag = tag;
-                m_LogHandler = logHandler;
             }
 
             public void LogException(Exception exception, UnityEngine.Object context)
-                => m_LogHandler?.LogException(exception, context);
+            {
+                if (IsEnabled)
+                    Debug.unityLogger.logHandler?.LogException(exception, context);
+            }
 
             public void LogFormat(LogType logType, UnityEngine.Object context, string format, params object[] args)
-                => m_LogHandler?.LogFormat(logType, context, $"[{m_Tag}] {format}", args);
+            {
+                if (IsEnabled)
+                    Debug.unityLogger.logHandler?.LogFormat(logType, context, $"[{m_Tag}] {format}", args);
+            }
         }
     }
 }

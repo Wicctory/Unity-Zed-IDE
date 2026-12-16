@@ -33,21 +33,90 @@ namespace UnityZed
             set => UnityEditor.EditorPrefs.SetBool(kInjectUnityMcpKey, value);
         }
 
-        private static NPath GetRelayPath()
+        public static string UnityCliPath => FindUnityCliPath();
+
+        public static bool IsUnityCliAvailable => !string.IsNullOrEmpty(FindUnityCliPath());
+
+        public static bool IsUnityPipelinePackageInstalled()
         {
-            var home = new NPath(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile));
-#if UNITY_EDITOR_WIN
-            return home.Combine(".unity/relay/relay_win.exe");
-#elif UNITY_EDITOR_OSX
-            var arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture;
-            if (arch == System.Runtime.InteropServices.Architecture.Arm64)
-                return home.Combine(".unity/relay/relay_mac_arm64.app/Contents/MacOS/relay_mac_arm64");
-            else
-                return home.Combine(".unity/relay/relay_mac_x64.app/Contents/MacOS/relay_mac_x64");
-#else
-            return home.Combine(".unity/relay/relay_linux");
-#endif
+            try
+            {
+                var projectRoot = new NPath(UnityEngine.Application.dataPath).Parent;
+                if (projectRoot.Combine("Packages/com.unity.pipeline").DirectoryExists())
+                    return true;
+
+                var manifest = projectRoot.Combine("Packages/manifest.json");
+                if (!manifest.FileExists())
+                    return false;
+
+                var json = ParseJsonc(manifest.ReadAllText());
+                var dependencies = GetChild(json, "dependencies");
+                return dependencies != null && dependencies.IsObject && dependencies.HasKey("com.unity.pipeline");
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
+
+        private static string FindUnityCliPath()
+        {
+            var pathEnv = Environment.GetEnvironmentVariable("PATH");
+            if (!string.IsNullOrEmpty(pathEnv))
+            {
+                foreach (var directory in pathEnv.Split(Path.PathSeparator))
+                {
+                    if (string.IsNullOrWhiteSpace(directory))
+                        continue;
+
+                    try
+                    {
+                        var trimmed = directory.Trim().Trim('"');
+#if UNITY_EDITOR_WIN
+                        var candidate = new NPath(trimmed).Combine("unity.exe");
+#else
+                        var candidate = new NPath(trimmed).Combine("unity");
+#endif
+                        if (candidate.FileExists())
+                            return candidate.MakeAbsolute().ToString(SlashMode.Native);
+                    }
+                    catch (ArgumentException)
+                    {
+                    }
+                }
+            }
+
+            var home = new NPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            var candidates = new List<NPath>();
+#if UNITY_EDITOR_WIN
+            var localAppData = new NPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+            candidates.Add(localAppData.Combine("Unity/bin/unity.exe"));
+            candidates.Add(localAppData.Combine("Programs/Unity/bin/unity.exe"));
+            candidates.Add(home.Combine(".local/bin/unity.exe"));
+#elif UNITY_EDITOR_OSX
+            candidates.Add(home.Combine(".local/bin/unity"));
+            candidates.Add("/opt/homebrew/bin/unity");
+            candidates.Add("/usr/local/bin/unity");
+#else
+            candidates.Add(home.Combine(".local/bin/unity"));
+            candidates.Add("/usr/local/bin/unity");
+            candidates.Add("/usr/bin/unity");
+#endif
+            foreach (var candidate in candidates)
+            {
+                try
+                {
+                    if (candidate.FileExists())
+                        return candidate.MakeAbsolute().ToString(SlashMode.Native);
+                }
+                catch (ArgumentException)
+                {
+                }
+            }
+
+            return null;
+        }
+
 
         // Global Zed settings file — this is where context_servers must live for the AI agent to pick them up.
         // Project-level .zed/settings.json is only for editor config (LSP, themes, etc.).
@@ -116,26 +185,26 @@ namespace UnityZed
 
                 if (InjectUnityMcp)
                 {
-                    var relayPath = GetRelayPath();
-                    if (!relayPath.FileExists())
+                    var unityCliPath = FindUnityCliPath();
+                    if (string.IsNullOrEmpty(unityCliPath))
                     {
-                        sLogger.Log($"Unity MCP relay not found at '{relayPath}'. Is the Unity AI Assistant package installed?");
+                        sLogger.Log("Unity CLI ('unity') was not found on PATH or in standard install locations. Install the Unity CLI, then run 'unity pipeline install' in your Unity 6+ project. The deprecated MCP relay from com.unity.ai.assistant is no longer used.");
                         return;
                     }
 
-                    var relayPathStr = relayPath.ToString(SlashMode.Native);
-                    if (GetChild(entry, "command")?.Value == relayPathStr && HasExactMcpArgs(entry))
+                    var currentCommand = GetChild(entry, "command")?.Value;
+                    if (IsUnityCliCommand(currentCommand) && HasArg(entry, "mcp"))
                         return;
 
                     var updated = text;
-                    if (!TrySetJsonPath(updated, kUnityMcpCommandKeys, QuoteJsonString(relayPathStr), out var next))
+                    if (!TrySetJsonPath(updated, kUnityMcpCommandKeys, QuoteJsonString(unityCliPath), out var next))
                     {
                         sLogger.Log("Zed settings: failed to update Unity MCP server command in global settings.");
                         return;
                     }
                     updated = next;
 
-                    if (!TrySetJsonPath(updated, kUnityMcpArgsKeys, "[\"--mcp\"]", out next))
+                    if (!TrySetJsonPath(updated, kUnityMcpArgsKeys, "[\"--no-banner\", \"mcp\", \"--tool-groups\"]", out next))
                     {
                         sLogger.Log("Zed settings: failed to update Unity MCP server args in global settings.");
                         return;
@@ -146,7 +215,7 @@ namespace UnityZed
                         return;
 
                     globalSettingsPath.WriteAllText(updated);
-                    sLogger.Log($"Zed settings: Unity MCP server configured in global settings (relay: '{relayPathStr}').");
+                    sLogger.Log($"Zed settings: Unity MCP server configured in global settings (Unity CLI: '{unityCliPath}').");
                 }
                 else
                 {
@@ -172,12 +241,18 @@ namespace UnityZed
             }
         }
 
-        private static bool HasExactMcpArgs(JSONNode entry)
+        private static bool HasArg(JSONNode entry, string value)
         {
             var args = GetChild(entry, "args");
-            if (args == null || !args.IsArray || args.Count != 1)
+            if (args == null || !args.IsArray)
                 return false;
-            return args[0]?.Value == "--mcp";
+
+            for (int i = 0; i < args.Count; i++)
+            {
+                if (args[i]?.Value == value)
+                    return true;
+            }
+            return false;
         }
 
         private static bool IsUnityMcpEntryOwnedByUs(JSONNode entry)
@@ -186,19 +261,22 @@ namespace UnityZed
                 return false;
 
             var command = GetChild(entry, "command")?.Value;
-            if (!IsUnityRelayCommand(command))
+            if (IsUnityRelayCommand(command) && HasArg(entry, "--mcp"))
+                return true;
+
+            return IsUnityCliCommand(command) && HasArg(entry, "mcp") && HasArg(entry, "--no-banner");
+        }
+
+        private static bool IsUnityCliCommand(string command)
+        {
+            if (string.IsNullOrEmpty(command))
                 return false;
 
-            var args = GetChild(entry, "args");
-            if (args == null || !args.IsArray)
-                return false;
-
-            for (int i = 0; i < args.Count; i++)
-            {
-                if (args[i]?.Value == "--mcp")
-                    return true;
-            }
-            return false;
+            var normalized = command.Replace('\\', '/');
+            var slash = normalized.LastIndexOf('/');
+            var fileName = slash >= 0 ? normalized.Substring(slash + 1) : normalized;
+            return string.Equals(fileName, "unity", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, "unity.exe", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsUnityRelayCommand(string command)

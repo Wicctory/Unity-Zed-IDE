@@ -27,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Guarded project generator creation against reflection/type changes.
 
 ### Changed
+- **Inject Unity MCP server** now configures the Unity CLI's MCP server (`unity mcp --tool-groups`) instead of the deprecated `com.unity.ai.assistant` relay, migrating existing `unity-mcp` relay entries.
+- Preferences warns when the Unity CLI or Unity Pipeline package (`com.unity.pipeline`) is missing.
 - Toggling Roslyn, MCP, or debugger settings now syncs `.zed` configuration immediately.
 - Improved default `.zed/settings.json` exclusions (deduplicated metadata entries, added nested `bin/`/`obj/`/IDE folders and `.slnx`/`.slnf`).
 - New default `.zed/settings.json` files are written in readable format.

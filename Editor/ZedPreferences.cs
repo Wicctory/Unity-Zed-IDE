@@ -85,12 +85,24 @@ namespace UnityZed
             var injectUnityMcp = EditorGUILayout.Toggle(
                 new GUIContent(
                     "Inject Unity MCP server",
-                    "Automatically adds the Unity AI Assistant relay as a context server in Zed's global settings.json, making Unity MCP tools available to Zed's AI agent. Requires the Unity AI Assistant package (com.unity.ai.assistant) to be installed."),
+                    "Automatically adds the Unity CLI's MCP server ('unity mcp --tool-groups') as the unity-mcp context server in Zed's global settings.json. Requires the Unity CLI, Unity 6.0 LTS or later, and the Unity Pipeline package (run 'unity pipeline install' in this project)."),
                 ZedSettings.InjectUnityMcp);
             if (injectUnityMcp != ZedSettings.InjectUnityMcp)
             {
                 ZedSettings.InjectUnityMcp = injectUnityMcp;
                 m_Settings?.Sync();
+            }
+            if (ZedSettings.InjectUnityMcp && !ZedSettings.IsUnityCliAvailable)
+            {
+                EditorGUILayout.HelpBox(
+                    "Unity CLI ('unity') was not found. Install the Unity CLI, then run 'unity pipeline install' in your Unity 6+ project. Zed's unity-mcp entry will be written to use 'unity mcp --tool-groups' once the CLI is available.",
+                    MessageType.Warning);
+            }
+            else if (ZedSettings.InjectUnityMcp && !ZedSettings.IsUnityPipelinePackageInstalled())
+            {
+                EditorGUILayout.HelpBox(
+                    "The Unity Pipeline package (com.unity.pipeline) was not found in this project. Run 'unity pipeline install' in the project folder so 'unity mcp' can connect to the Unity Editor.",
+                    MessageType.Warning);
             }
             EditorGUI.indentLevel--;
 

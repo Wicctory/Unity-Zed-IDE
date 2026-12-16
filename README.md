@@ -71,7 +71,13 @@ Configure which project types should have `.csproj` files generated, then click 
 
 The **Inject solution path (recommended)** toggle controls whether the package automatically writes the solution file path into `.zed/settings.json`. This tells the Roslyn language server to load only your project's solution instead of scanning all packages, which prevents go-to-definition (F12) timeouts. Leave it enabled unless you manage `.zed/settings.json` manually.
 
-The **Inject Unity MCP** toggle (disabled by default) writes the Unity MCP relay (`unity-mcp` context server) into Zed's **global** settings file. This is an alternative to installing the [Zed-Unity-MCP](https://github.com/Doneref-Studios/Zed-Unity-MCP) extension.
+The **Inject Unity MCP** toggle (disabled by default) writes the **Unity CLI's MCP server** (`unity mcp --tool-groups`) as the `unity-mcp` context server into Zed's **global** settings file. Unity has deprecated the in-editor MCP relay bundled with `com.unity.ai.assistant`; the Unity CLI is the supported replacement. This requires:
+
+- The [Unity CLI](https://docs.unity.com/en-us/unity-cli) installed (`unity --version`)
+- Unity **6.0 LTS** or later
+- The Unity Pipeline package in your project: run `unity pipeline install` in the project folder (and `unity auth login` if needed)
+
+The toggle also migrates an existing `unity-mcp` entry from the old relay to the CLI. This is an alternative to installing the [Zed-Unity-MCP](https://github.com/Doneref-Studios/Zed-Unity-MCP) extension.
 
 The **Verbose logging** toggle under **Diagnostics** writes integration diagnostics to the Unity Console, which is useful when troubleshooting discovery, project generation, or settings sync issues.
 
@@ -101,6 +107,28 @@ Enable **Inject Unity analyzers into .csproj** under **Roslyn Language Server** 
 The **Diagnostics** section shows the detected external editor, whether the Zed C# extension is installed, and whether a .NET 10+ runtime is available. Use **Refresh diagnostics** to re-run the checks.
 
 ## Troubleshooting
+
+### Unity MCP server isn't configured / "Unity CLI ('unity') was not found"
+
+Unity has deprecated the in-editor MCP relay from `com.unity.ai.assistant`. This package now configures the **Unity CLI's MCP server** (`unity mcp --tool-groups`). If the Unity Console reports that `unity` was not found, or Preferences warns that the CLI or Pipeline package is missing:
+
+1. Install the Unity CLI using the [official instructions](https://docs.unity.com/en-us/unity-cli) (or `curl -fsSL https://unity.com/install.sh | bash` on macOS/Linux, `brew install --cask unity-cli`, `winget install Unity.CLI` on Windows).
+2. Open the project in Unity 6.0 LTS or later and sign in from a terminal with `unity auth login`.
+3. Run `unity pipeline install` in the project folder. This adds the Unity Pipeline package (`com.unity.pipeline`) required by `unity mcp`.
+4. Keep the Unity Editor open, then re-toggle **Inject Unity MCP server** or click **Regenerate project files**. The package writes:
+
+```json
+"context_servers": {
+  "unity-mcp": {
+    "command": "/path/to/unity",
+    "args": ["--no-banner", "mcp", "--tool-groups"]
+  }
+}
+```
+
+5. Restart Zed if needed. You can also run `unity mcp configure zed` directly.
+
+If an older version of this package configured `unity-mcp` to point at `~/.unity/relay/relay_*`, it is migrated automatically once the Unity CLI is found. If you use the Zed-Unity-MCP extension, leave **Inject Unity MCP server** disabled to avoid duplicate registration. If you still have `com.unity.ai.assistant` installed, use version 2.13 or later to avoid conflicts with the Unity CLI.
 
 ### Zed crashes shortly after opening the project (Windows)
 
